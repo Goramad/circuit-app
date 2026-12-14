@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Круговая тренировка — A и B, таймер кругов</title>
+  <meta name="description" content="Круговая тренировка A и B: 3 круга, отдых 90 секунд, блок пресса и таймер. Работает офлайн.">
+  <meta name="theme-color" content="#0a0c0f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Круговая">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css?v=7">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand__mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+            <path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10"/>
+          </svg>
+        </span>
+        <span class="brand__name">Круговая</span>
+      </div>
+      <div class="topbar__actions">
+        <button class="icon-btn" id="installBtn" type="button" hidden aria-label="Установить приложение">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="settingsBtn" type="button" aria-label="Настройки">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ── План ──────────────────────────────────────────────────── -->
+    <main class="view" id="view-plan">
+      <div class="view-head">
+        <div>
+          <p class="eyebrow">План на неделю</p>
+          <h1>Круговая</h1>
+        </div>
+      </div>
+      <p class="view-sub" id="planSummary"></p>
+      <div class="stack" id="planRoot"></div>
+    </main>
+
+    <!-- ── Тренировка ────────────────────────────────────────────── -->
+    <main class="view" id="view-workout" hidden>
+      <div class="view-head">
+        <div>
+          <p class="eyebrow" id="workoutEyebrow">Сейчас</p>
+          <h1 id="workoutTitle">Тренировка</h1>
+        </div>
+        <div class="session-clock" id="sessionClock" hidden>
+          <span class="session-clock__dot" aria-hidden="true"></span>
+          <span id="sessionClockText">00:00</span>
+        </div>
+      </div>
+      <div id="workoutRoot"></div>
+    </main>
+
+    <!-- ── История ───────────────────────────────────────────────── -->
+    <main class="view" id="view-history" hidden>
+      <div class="view-head">
+        <div>
+          <p class="eyebrow">Прогресс</p>
+          <h1>История</h1>
+        </div>
+      </div>
+      <div id="historyRoot"></div>
+    </main>
+
+    <nav class="tabbar" aria-label="Разделы приложения">
+      <button class="tab is-active" type="button" data-tab="plan" aria-label="План">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h10"/>
+        </svg>
+        <span>План</span>
+      </button>
+      <button class="tab" type="button" data-tab="workout" aria-label="Тренировка">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M10 8.4v7.2l6-3.6-6-3.6Z" fill="currentColor" stroke="none"/>
+        </svg>
+        <span>Тренировка</span>
+      </button>
+      <button class="tab" type="button" data-tab="history" aria-label="История">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>
+        </svg>
+        <span>История</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ── Таймер отдыха и переходов ───────────────────────────────── -->
+  <div class="rest" id="restOverlay" hidden role="dialog" aria-modal="true" aria-label="Отдых">
+    <div class="rest__card">
+      <p class="eyebrow eyebrow--accent" id="restKind">Перерыв</p>
+      <div class="ring">
+        <svg class="ring__svg" viewBox="0 0 220 220" aria-hidden="true">
+          <circle class="ring__track" cx="110" cy="110" r="96"></circle>
+          <circle class="ring__fill" id="ringFill" cx="110" cy="110" r="96"></circle>
+        </svg>
+        <div class="ring__center">
+          <div class="ring__time" id="restTime">01:30</div>
+          <div class="ring__caption" id="restCaption">до следующего упражнения</div>
+        </div>
+      </div>
+      <p class="rest__next" id="restNext"></p>
+      <div class="rest__actions">
+        <button class="btn btn--ghost" type="button" data-rest="minus">−15 с</button>
+        <button class="btn btn--primary" type="button" data-rest="skip">Пропустить</button>
+        <button class="btn btn--ghost" type="button" data-rest="plus">+15 с</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Настройки ───────────────────────────────────────────────── -->
+  <dialog class="modal" id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="modal__head">
+      <h2 id="settingsTitle">Настройки</h2>
+      <button class="icon-btn" type="button" data-close="settingsDialog" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18"/>
+        </svg>
+      </button>
+    </div>
+
+    <div class="setting">
+      <div class="setting__text">
+        <b>Переход между упражнениями</b>
+        <span>0–20 секунд, чтобы перейти к следующему упражнению</span>
+      </div>
+    </div>
+    <div class="preset-row preset-row--settings" id="transitionPresets"></div>
+
+    <div class="setting">
+      <div class="setting__text">
+        <b>Круги блока пресса</b>
+        <span>Первые 3–4 недели — 2 круга, затем 3</span>
+      </div>
+    </div>
+    <div class="preset-row preset-row--settings" id="absRoundPresets"></div>
+
+    <div class="divider"></div>
+
+    <div class="setting">
+      <div class="setting__text">
+        <b>Звук таймера</b>
+        <span>Сигнал в конце отдыха и последние секунды</span>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="settingSound" checked>
+        <span class="switch__track" aria-hidden="true"></span>
+      </label>
+    </div>
+    <div class="setting">
+      <div class="setting__text">
+        <b>Вибрация</b>
+        <span>Короткая вибрация при смене упражнения</span>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="settingVibrate" checked>
+        <span class="switch__track" aria-hidden="true"></span>
+      </label>
+    </div>
+
+    <div class="divider"></div>
+
+    <button class="btn btn--ghost btn--block" type="button" id="updateAppBtn">Проверить обновление</button>
+    <button class="btn btn--ghost btn--block" type="button" id="clearHistoryBtn">Очистить историю тренировок</button>
+    <button class="btn btn--danger-ghost btn--block" type="button" id="resetAllBtn">Сбросить все данные</button>
+    <p class="hint" id="appVersionHint">Данные хранятся только на этом устройстве.</p>
+  </dialog>
+
+  <!-- ── Подтверждение ───────────────────────────────────────────── -->
+  <dialog class="modal" id="confirmDialog" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle" class="modal__title">Вы уверены?</h2>
+    <p class="modal__text" id="confirmText"></p>
+    <div class="modal__actions">
+      <button class="btn btn--ghost" type="button" id="confirmCancel">Отмена</button>
+      <button class="btn btn--primary" type="button" id="confirmOk">Подтвердить</button>
+    </div>
+  </dialog>
+
+  <!-- ── Итоги тренировки ────────────────────────────────────────── -->
+  <dialog class="modal" id="resultDialog" aria-labelledby="resultTitle">
+    <div class="result">
+      <div class="result__badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m4 12.5 5 5L20 6.5"/>
+        </svg>
+      </div>
+      <h2 id="resultTitle" class="result__title">Тренировка завершена</h2>
+      <p class="result__sub" id="resultSub"></p>
+      <div class="result__stats" id="resultStats"></div>
+      <p class="drop-note" id="resultDrop" hidden></p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" type="button" id="resultCloseBtn">Готово</button>
+        <button class="btn btn--primary" type="button" id="resultHistoryBtn">История</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ── Техника упражнения ──────────────────────────────────────── -->
+  <dialog class="sheet sheet--detail" id="detailDialog" aria-labelledby="detailTitle">
+    <div class="detail">
+      <div class="sheet__head">
+        <div class="detail__heading">
+          <p class="detail__eyebrow" id="detailEyebrow">Техника упражнения</p>
+          <h2 id="detailTitle">Упражнение</h2>
+        </div>
+        <button class="icon-btn" type="button" data-close="detailDialog" aria-label="Закрыть">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18"/>
+          </svg>
+        </button>
+      </div>
+      <div class="detail__scroll" id="detailBody"></div>
+      <div class="detail__actions" id="detailActions"></div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="exercise-details.js?v=7"></script>
+  <script src="plan.js?v=7"></script>
+  <script src="app.js?v=7"></script>
+</body>
+</html>

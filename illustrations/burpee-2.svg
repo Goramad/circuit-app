@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 500" role="img" aria-label="Бёрпи: упор лёжа">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0" stop-color="#151c22"/>
+      <stop offset="1" stop-color="#0a0d11"/>
+    </radialGradient>
+  </defs>
+  <rect width="750" height="500" fill="url(#bg)"/>
+  <path d="M120 440h510" stroke="#2a333b" stroke-width="3" stroke-linecap="round"/>
+  <g fill="none" stroke="#c8ff3d" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="552" cy="232" r="32"/>
+    <path d="M524 250L286 332"/>
+    <path d="M512 258v164M488 268l-20 154"/>
+    <path d="M286 332l-144 88M286 332l-116 96"/>
+    <path d="M142 420h-32M170 428h-30"/>
+  </g>
+  <g fill="none" stroke="#3d4a55" stroke-width="4" stroke-linecap="round">
+    <path d="M660 170c-14 20-18 40-12 62M640 400h30"/>
+  </g>
+</svg>

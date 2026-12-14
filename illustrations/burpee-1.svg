@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 500" role="img" aria-label="Бёрпи: исходное положение">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0" stop-color="#151c22"/>
+      <stop offset="1" stop-color="#0a0d11"/>
+    </radialGradient>
+  </defs>
+  <rect width="750" height="500" fill="url(#bg)"/>
+  <path d="M120 440h510" stroke="#2a333b" stroke-width="3" stroke-linecap="round"/>
+  <g fill="none" stroke="#c8ff3d" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="375" cy="118" r="34"/>
+    <path d="M375 156v126"/>
+    <path d="M375 194l-46 92M375 194l46 92"/>
+    <path d="M375 282l-36 143M375 282l36 143"/>
+    <path d="M339 425l-30 6M411 425l30 6"/>
+  </g>
+  <g fill="none" stroke="#3d4a55" stroke-width="4" stroke-linecap="round">
+    <path d="M250 90c-12 26-12 48 0 72M500 90c12 26 12 48 0 72"/>
+  </g>
+</svg>

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 750 500" role="img" aria-label="Джампинг-джек: прыжок">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%">
+      <stop offset="0" stop-color="#151c22"/>
+      <stop offset="1" stop-color="#0a0d11"/>
+    </radialGradient>
+  </defs>
+  <rect width="750" height="500" fill="url(#bg)"/>
+  <path d="M140 438h470" stroke="#2a333b" stroke-width="3" stroke-linecap="round"/>
+  <g fill="none" stroke="#c8ff3d" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="375" cy="126" r="33"/>
+    <path d="M375 164v112"/>
+    <path d="M375 196L268 104M375 196l107-92"/>
+    <path d="M375 276l-122 130M375 276l122 130"/>
+    <path d="M253 406l-28 12M497 406l28 12"/>
+  </g>
+  <g fill="none" stroke="#3d4a55" stroke-width="4" stroke-linecap="round">
+    <path d="M300 70c10-16 28-26 48-28M450 70c-10-16-28-26-48-28"/>
+    <path d="M190 300c-16 22-22 44-18 68M560 300c16 22 22 44 18 68"/>
+  </g>
+</svg>
