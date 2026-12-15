@@ -1,10 +1,10 @@
-/* Круговая тренировка A и B: план, таймер кругов, история.
+/* Круговая тренировка A, B и C: план, таймер кругов, история.
    Без зависимостей, данные — в localStorage, офлайн через service worker. */
 
 'use strict';
 
 const STORE_KEY = 'circuit-pwa-v1';
-const APP_VERSION = '7';
+const APP_VERSION = '9';
 const RING_CIRCUMFERENCE = 2 * Math.PI * 96;
 
 const PLAN = window.TRAINING_PLAN;
@@ -93,6 +93,7 @@ let currentTab = 'plan';
 let confirmResolver = null;
 let toastTimer = null;
 let restTickSecond = null;
+let holdTickSecond = null;
 let lastClockText = '';
 let wakeLock = null;
 let deferredInstallPrompt = null;
@@ -185,7 +186,7 @@ function normalizeHistory(raw) {
   const totalReps = entries.reduce((sum, item) => sum + (item.skipped ? 0 : item.reps), 0);
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
-    workout: raw.workout === 'B' ? 'B' : 'A',
+    workout: ['A', 'B', 'C'].includes(raw.workout) ? raw.workout : 'A',
     date: date.toISOString(),
     durationSec: Math.max(1, Math.round(Number(raw.durationSec) || 0)),
     rounds: Math.max(1, Math.round(Number(raw.rounds) || 3)),
@@ -197,9 +198,28 @@ function normalizeHistory(raw) {
   };
 }
 
+function normalizeHold(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const totalMs = clamp(Math.round(Number(raw.totalMs) || 0), 1000, 600000);
+  const remainingMs = raw.remainingMs == null
+    ? totalMs
+    : clamp(Math.round(Number(raw.remainingMs) || 0), 0, totalMs);
+  const laps = Number(raw.laps) === 2 ? 2 : 1;
+  const lap = clamp(Math.round(Number(raw.lap) || 1), 1, laps);
+  const endsAt = Number(raw.endsAt) || null;
+  return {
+    totalMs,
+    remainingMs,
+    endsAt,
+    running: Boolean(raw.running) && Boolean(endsAt),
+    lap,
+    laps,
+  };
+}
+
 function normalizeActive(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  if (raw.workout !== 'A' && raw.workout !== 'B') return null;
+  if (!['A', 'B', 'C'].includes(raw.workout)) return null;
   if (!Array.isArray(raw.steps) || !raw.steps.length) return null;
   const step = Math.round(Number(raw.step));
   if (!Number.isFinite(step) || step < 0 || step >= raw.steps.length) return null;
@@ -228,6 +248,7 @@ function normalizeActive(raw) {
     reps: raw.reps == null ? null : Math.max(0, Math.round(Number(raw.reps) || 0)),
     restTotal: Math.max(0, Math.round(Number(raw.restTotal) || 0)),
     restEndsAt: restEndsAt && restEndsAt > Date.now() ? restEndsAt : null,
+    hold: normalizeHold(raw.hold),
     drops: Array.isArray(raw.drops) ? raw.drops.slice(0, 8) : [],
   };
 }
@@ -354,7 +375,13 @@ function detailButton(ex, label = 'Техника') {
 }
 
 function nextWorkoutId() {
-  const last = state.history[0];
+  const day = new Date().getDay();
+  const today = new Date().toDateString();
+  const doneTodayC = state.history.some(
+    (item) => item.workout === 'C' && new Date(item.date).toDateString() === today
+  );
+  if ((day === 2 || day === 4) && !doneTodayC) return 'C';
+  const last = state.history.find((item) => item.workout === 'A' || item.workout === 'B');
   if (!last) return 'A';
   return last.workout === 'A' ? 'B' : 'A';
 }
@@ -386,7 +413,7 @@ function workoutCard(id) {
       <ol class="plan-exercises">
         ${w.exercises.map((ex, index) => exerciseRow(ex, index + 1)).join('')}
       </ol>
-      <p class="workout-card__meta">${escapeHtml(w.minutes)} · ${w.rounds} круга · отдых между кругами ${w.roundRest} с · переход ${state.settings.transition} с</p>
+      <p class="workout-card__meta">${w.when ? `${escapeHtml(w.when)} · ` : ''}${escapeHtml(w.minutes)} · ${w.rounds} ${plural(w.rounds, ['круг', 'круга', 'кругов'])} · отдых между кругами ${w.roundRest} с · переход ${state.settings.transition} с</p>
       <button class="btn btn--primary btn--block btn--lg" type="button" data-start="${id}">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
           <path d="M8 5.1v13.8c0 .8.9 1.3 1.6.9l10.5-6.9c.6-.4.6-1.4 0-1.8L9.6 4.2c-.7-.4-1.6.1-1.6.9Z"/>
@@ -423,7 +450,7 @@ function absCard() {
           )
           .join('')}
       </ol>
-      <p class="workout-card__meta">Сейчас: ${rounds} ${plural(rounds, ['круг', 'круга', 'кругов'])} · отдых ${abs.rest} с · переход ${Math.min(state.settings.transition, abs.transition)} с</p>
+      <p class="workout-card__meta">После A и B · ${rounds} ${plural(rounds, ['круг', 'круга', 'кругов'])} · отдых ${abs.rest} с · переход ${Math.min(state.settings.transition, abs.transition)} с</p>
       <p class="hint">${escapeHtml(abs.note)}</p>
     </section>`;
 }
@@ -461,8 +488,13 @@ function renderPlan() {
   const next = nextWorkoutId();
   const summary = $('#planSummary');
   if (summary) {
-    summary.textContent = `3 круга · отдых между кругами 90 с · блок пресса · ${PLAN.schedule.days.toLowerCase()}`;
+    summary.textContent = `3 круга · отдых 90 с · A и B с блоком пресса · C — вторник и четверг`;
   }
+
+  const nextPlanText =
+    next === 'C'
+      ? `Разминка ${PLAN.warmup.minutes} → 3 круга по ${PLAN.workouts.C.exercises.length} упражнений → заминка. Около 20–25 минут.`
+      : `Разминка ${PLAN.warmup.minutes} → 3 круга → блок пресса → заминка. Около 45–55 минут.`;
 
   const nextCard = `
     <section class="card start-card">
@@ -472,7 +504,7 @@ function renderPlan() {
         </svg>
       </div>
       <h2>Следующая — тренировка ${next}</h2>
-      <p>Разминка ${PLAN.warmup.minutes} → 3 круга → блок пресса → заминка. Около 45–55 минут.</p>
+      <p>${nextPlanText}</p>
       <button class="btn btn--primary btn--block btn--lg" type="button" data-start="${next}">Начать тренировку ${next}</button>
     </section>`;
 
@@ -514,10 +546,11 @@ function renderPlan() {
     <div class="section-label">Тренировки</div>
     ${workoutCard('A')}
     ${workoutCard('B')}
+    ${workoutCard('C')}
     ${absCard()}
     <div class="section-label">Вокруг тренировки</div>
-    ${accordion('Разминка', PLAN.warmup.minutes, `<div class="info-list">${warmupBody}</div>`)}
-    ${accordion('Заминка', PLAN.cooldown.minutes, `<div class="info-list">${cooldownBody}</div>`)}
+    ${accordion('Разминка', `${PLAN.warmup.minutes} · таймер и счётчик`, `<div class="info-list">${warmupBody}</div>`)}
+    ${accordion('Заминка', `${PLAN.cooldown.minutes} · таймер`, `<div class="info-list">${cooldownBody}</div>`)}
     ${accordion('Правила и техника', `${PLAN.rules.length} пунктов`, PLAN.rules.map((rule) => ruleBlock(rule.title, rule.text)).join(''))}
     ${accordion('Прогрессия по неделям', '8 недель', progressionBody)}
     ${accordion('Кардио и питание', 'отдельно от силовых', lifestyleBody)}
@@ -529,10 +562,21 @@ function renderPlan() {
    Движок тренировки
    ──────────────────────────────────────────────────────────────── */
 
+function prepSteps(phase) {
+  const source = phase === 'warmup' ? PLAN.warmup : PLAN.cooldown;
+  return source.items.map((item, index) => ({
+    kind: 'prep',
+    phase,
+    item,
+    index,
+    total: source.items.length,
+  }));
+}
+
 function buildSteps(workoutId, settings) {
   const w = PLAN.workouts[workoutId];
   const abs = PLAN.abs;
-  const steps = [{ kind: 'warmup' }];
+  const steps = prepSteps('warmup');
 
   for (let round = 1; round <= w.rounds; round += 1) {
     w.exercises.forEach((ex, index) => {
@@ -544,26 +588,28 @@ function buildSteps(workoutId, settings) {
     });
     if (round < w.rounds) {
       steps.push({ kind: 'rest', restKind: 'round', seconds: w.roundRest, block: 'main', round });
-    } else {
+    } else if (w.abs !== false) {
       steps.push({ kind: 'rest', restKind: 'switch', seconds: w.roundRest, block: 'abs', round: 0 });
     }
   }
 
-  const absTransition = Math.min(settings.transition, abs.transition);
-  for (let round = 1; round <= settings.absRounds; round += 1) {
-    abs.exercises.forEach((ex, index) => {
-      steps.push({ kind: 'ex', block: 'abs', round, ex });
-      const last = index === abs.exercises.length - 1;
-      if (!last && absTransition > 0) {
-        steps.push({ kind: 'rest', restKind: 'transition', seconds: absTransition, block: 'abs', round });
+  if (w.abs !== false) {
+    const absTransition = Math.min(settings.transition, abs.transition);
+    for (let round = 1; round <= settings.absRounds; round += 1) {
+      abs.exercises.forEach((ex, index) => {
+        steps.push({ kind: 'ex', block: 'abs', round, ex });
+        const last = index === abs.exercises.length - 1;
+        if (!last && absTransition > 0) {
+          steps.push({ kind: 'rest', restKind: 'transition', seconds: absTransition, block: 'abs', round });
+        }
+      });
+      if (round < settings.absRounds) {
+        steps.push({ kind: 'rest', restKind: 'abs', seconds: abs.rest, block: 'abs', round });
       }
-    });
-    if (round < settings.absRounds) {
-      steps.push({ kind: 'rest', restKind: 'abs', seconds: abs.rest, block: 'abs', round });
     }
   }
 
-  steps.push({ kind: 'cooldown' });
+  steps.push(...prepSteps('cooldown'));
   return steps;
 }
 
@@ -622,11 +668,16 @@ function enterStep() {
     if (active.reps == null) active.reps = step.ex.min;
     active.reps = clamp(active.reps, 0, step.ex.max * 2);
   }
+  if (step.kind === 'prep') {
+    active.reps = step.item.kind === 'reps' ? step.item.reps : null;
+  }
   if (step.kind === 'rest') {
     active.restTotal = step.seconds;
     active.restEndsAt = Date.now() + step.seconds * 1000;
     restTickSecond = null;
   }
+  if (isTimedStep(step)) initHold(step);
+  else active.hold = null;
   saveState();
   renderWorkout();
   if (step.kind === 'rest') showRestOverlay();
@@ -638,6 +689,8 @@ function advanceStep() {
   if (!active) return;
   active.restEndsAt = null;
   restTickSecond = null;
+  holdTickSecond = null;
+  active.hold = null;
   hideRestOverlay();
   active.step += 1;
   active.reps = null;
@@ -648,13 +701,193 @@ function advanceStep() {
   enterStep();
 }
 
+function isTimedStep(step) {
+  if (!step) return false;
+  if (step.kind === 'ex') return step.ex.unit === 'сек';
+  if (step.kind === 'prep') return step.item.kind === 'time';
+  return false;
+}
+
+function holdLaps(step) {
+  const perSide = step.kind === 'ex' ? step.ex.perSide : step.item.perSide;
+  return perSide ? 2 : 1;
+}
+
+function sideWord(step) {
+  const perSide = step.kind === 'ex' ? step.ex.perSide : step.item.perSide;
+  return perSide === 'ногу' ? 'Нога' : 'Сторона';
+}
+
+function sideNoun(step) {
+  const perSide = step.kind === 'ex' ? step.ex.perSide : step.item.perSide;
+  return perSide === 'ногу' ? 'ногу' : 'сторону';
+}
+
+function initHold(step) {
+  const active = state.active;
+  if (!isTimedStep(step)) {
+    active.hold = null;
+    return;
+  }
+  const seconds = step.kind === 'ex' ? active.reps ?? step.ex.min : step.item.seconds;
+  const totalMs = clamp(Math.round(Number(seconds) || 0), 5, 600) * 1000;
+  active.hold = {
+    totalMs,
+    remainingMs: totalMs,
+    endsAt: Date.now() + totalMs,
+    running: true,
+    lap: 1,
+    laps: holdLaps(step),
+  };
+  holdTickSecond = null;
+}
+
+function syncHoldTarget() {
+  const active = state.active;
+  const hold = active && active.hold;
+  const step = currentStep();
+  if (!hold || !step || step.kind !== 'ex') return;
+  const totalMs = Math.max(1, Math.round(Number(active.reps) || 0)) * 1000;
+  const elapsed = Math.max(0, hold.totalMs - hold.remainingMs);
+  hold.totalMs = totalMs;
+  hold.remainingMs = clamp(totalMs - elapsed, 0, totalMs);
+  if (hold.running) hold.endsAt = Date.now() + hold.remainingMs;
+  updateHoldUI();
+}
+
+function updateHoldUI() {
+  const active = state.active;
+  const hold = active && active.hold;
+  if (!hold) return;
+  const step = currentStep();
+  const remaining = Math.max(0, hold.remainingMs);
+  const seconds = Math.ceil(remaining / 1000);
+  const time = $('#holdTime');
+  if (time) time.textContent = formatClock(seconds);
+  const ring = $('#holdRing');
+  if (ring) {
+    const fraction = clamp(remaining / Math.max(1, hold.totalMs), 0, 1);
+    ring.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - fraction));
+    ring.classList.toggle('is-low', seconds <= 5);
+  }
+  const caption = $('#holdCaption');
+  if (caption && step) {
+    let text = hold.laps > 1 ? `${sideWord(step)} ${hold.lap} из ${hold.laps}` : 'осталось';
+    if (!hold.running) text += ' · пауза';
+    caption.textContent = text;
+  }
+  const toggle = $('#holdToggle');
+  if (toggle) {
+    if (hold.running) toggle.textContent = 'Пауза';
+    else if (hold.remainingMs >= hold.totalMs) toggle.textContent = 'Старт';
+    else toggle.textContent = 'Продолжить';
+  }
+}
+
+function tickHold(active) {
+  const hold = active.hold;
+  if (!hold) return;
+  if (hold.running) {
+    hold.remainingMs = Math.max(0, hold.endsAt - Date.now());
+  }
+  updateHoldUI();
+  if (!hold.running) return;
+  const seconds = Math.ceil(hold.remainingMs / 1000);
+  if (seconds !== holdTickSecond) {
+    holdTickSecond = seconds;
+    if (seconds > 0 && seconds <= 3) playBeep('tick');
+  }
+  if (hold.remainingMs <= 0) completeHoldLap();
+}
+
+function completeHoldLap() {
+  const active = state.active;
+  const hold = active && active.hold;
+  const step = currentStep();
+  if (!hold || !step) return;
+  playBeep('end');
+  if (hold.lap < hold.laps) {
+    hold.lap += 1;
+    hold.remainingMs = hold.totalMs;
+    hold.endsAt = null;
+    hold.running = false;
+    holdTickSecond = null;
+    saveState();
+    updateHoldUI();
+    buzz([40, 60, 40]);
+    showToast(`Смените ${sideNoun(step)} — нажмите «Старт»`);
+    return;
+  }
+  hold.running = false;
+  hold.remainingMs = 0;
+  hold.endsAt = null;
+  saveState();
+  buzz([60, 40, 60]);
+  if (step.kind === 'ex') logCurrent(false);
+  else advanceStep();
+}
+
+function toggleHold() {
+  const active = state.active;
+  const hold = active && active.hold;
+  if (!hold) return;
+  if (hold.running) {
+    hold.remainingMs = Math.max(0, hold.endsAt - Date.now());
+    hold.endsAt = null;
+    hold.running = false;
+    if (hold.remainingMs <= 0) {
+      completeHoldLap();
+      return;
+    }
+  } else {
+    if (hold.remainingMs <= 0) hold.remainingMs = hold.totalMs;
+    hold.endsAt = Date.now() + hold.remainingMs;
+    hold.running = true;
+  }
+  saveState();
+  updateHoldUI();
+}
+
+function adjustHold(deltaSeconds) {
+  const active = state.active;
+  const hold = active && active.hold;
+  const step = currentStep();
+  if (!hold) return;
+  const nextTotal = clamp(hold.totalMs + deltaSeconds * 1000, 5000, 600000);
+  const delta = nextTotal - hold.totalMs;
+  hold.totalMs = nextTotal;
+  hold.remainingMs = clamp(hold.remainingMs + delta, 0, nextTotal);
+  if (hold.running) hold.endsAt = Date.now() + hold.remainingMs;
+  if (step && step.kind === 'ex') {
+    active.reps = clamp(Math.round(nextTotal / 1000), 0, step.ex.max * 2);
+    syncRepUI();
+  }
+  saveState();
+  updateHoldUI();
+}
+
+function repStepInfo(step) {
+  if (!step) return null;
+  if (step.kind === 'ex') return step.ex;
+  if (step.kind === 'prep' && step.item.kind === 'reps') {
+    return {
+      min: step.item.reps,
+      max: Math.max(step.item.reps * 3, 30),
+      step: 1,
+      perSide: step.item.perSide,
+    };
+  }
+  return null;
+}
+
 function adjustReps(delta) {
   const active = state.active;
   const step = currentStep();
-  if (!active || !step || step.kind !== 'ex') return;
-  const ex = step.ex;
-  const stepSize = ex.step || 1;
-  active.reps = clamp((active.reps ?? ex.min) + delta * stepSize, 0, ex.max * 2);
+  const info = repStepInfo(step);
+  if (!active || !info) return;
+  const stepSize = info.step || 1;
+  active.reps = clamp((active.reps ?? info.min) + delta * stepSize, 0, info.max * 2);
+  if (isTimedStep(step)) syncHoldTarget();
   saveState();
   syncRepUI();
 }
@@ -662,8 +895,10 @@ function adjustReps(delta) {
 function setReps(value) {
   const active = state.active;
   const step = currentStep();
-  if (!active || !step || step.kind !== 'ex') return;
-  active.reps = clamp(Math.round(Number(value) || 0), 0, step.ex.max * 2);
+  const info = repStepInfo(step);
+  if (!active || !info) return;
+  active.reps = clamp(Math.round(Number(value) || 0), 0, info.max * 2);
+  if (isTimedStep(step)) syncHoldTarget();
   saveState();
   syncRepUI();
 }
@@ -765,7 +1000,9 @@ function finishWorkout(early = false) {
 
 function showResult({ workout, durationSec, sets, totalReps, drops, absRounds }) {
   const dialog = $('#resultDialog');
-  $('#resultSub').textContent = `Тренировка ${workout} · ${PLAN.workouts[workout].rounds} круга + пресс ${absRounds} ${plural(absRounds, ['круг', 'круга', 'кругов'])}`;
+  const w = PLAN.workouts[workout];
+  const absPart = w.abs === false ? '' : ` + пресс ${absRounds} ${plural(absRounds, ['круг', 'круга', 'кругов'])}`;
+  $('#resultSub').textContent = `Тренировка ${workout} · ${w.rounds} ${plural(w.rounds, ['круг', 'круга', 'кругов'])}${absPart}`;
   $('#resultStats').innerHTML = `
     <div class="stat"><span class="stat__label">Время</span><span class="stat__value">${formatClock(durationSec)}</span></div>
     <div class="stat"><span class="stat__label">Подходы</span><span class="stat__value">${sets}</span></div>
@@ -869,17 +1106,93 @@ function renderWarmupStep() {
         <button class="link-btn" type="button" id="skipWarmupBtn">Пропустить разминку</button>
       </div>
     </section>
-    <p class="hint">Дальше: ${PLAN.workouts[state.active.workout].rounds} круга по ${PLAN.workouts[state.active.workout].exercises.length} упражнений, отдых между кругами 90 секунд.</p>`;
+    <p class="hint">Дальше: ${PLAN.workouts[state.active.workout].rounds} ${plural(PLAN.workouts[state.active.workout].rounds, ['круг', 'круга', 'кругов'])} по ${PLAN.workouts[state.active.workout].exercises.length} упражнений, отдых между кругами ${PLAN.workouts[state.active.workout].roundRest} секунд.</p>`;
+}
+
+function renderPrepStep(active, step) {
+  const item = step.item;
+  const isWarmup = step.phase === 'warmup';
+  const phaseTitle = isWarmup ? 'Разминка' : 'Заминка';
+  const position = step.index + 1;
+  const timed = item.kind === 'time';
+  const info = repStepInfo(step);
+  const reps = active.reps ?? (info ? info.min : 0);
+
+  return `
+    <section class="card exercise-now exercise-now--prep">
+      <p class="eyebrow eyebrow--accent">${phaseTitle} · шаг ${position} из ${step.total}</p>
+      <h2>${escapeHtml(item.name)}</h2>
+
+      ${timed
+        ? renderHoldBlock(step)
+        : `<div class="logger">
+        <button class="logger__btn" type="button" data-rep="-1" aria-label="Меньше">−</button>
+        <div class="logger__center">
+          <span class="logger__value" id="repValue">${reps}</span>
+          <span class="logger__unit">${item.perSide ? `на каждую ${escapeHtml(item.perSide)}` : 'повторений'}</span>
+        </div>
+        <button class="logger__btn" type="button" data-rep="1" aria-label="Больше">+</button>
+      </div>`}
+
+      <p class="logger__hint">${escapeHtml(item.value)}</p>
+
+      <button class="btn btn--primary btn--block btn--lg btn--complete" type="button" id="logBtn">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m4 12.5 5 5L20 6.5"/>
+        </svg>
+        Готово
+      </button>
+      <div class="skip-row">
+        <button class="link-btn" type="button" id="skipExerciseBtn">Пропустить</button>
+      </div>
+    </section>
+
+    ${isWarmup
+      ? `<p class="hint">Дальше: ${PLAN.workouts[active.workout].rounds} ${plural(PLAN.workouts[active.workout].rounds, ['круг', 'круга', 'кругов'])} по ${PLAN.workouts[active.workout].exercises.length} упражнений, отдых между кругами ${PLAN.workouts[active.workout].roundRest} секунд.</p>`
+      : `<p class="hint">После последнего шага заминки тренировка завершится автоматически.</p>`}
+
+    <div class="cancel-row">
+      <button class="link-btn link-btn--danger" type="button" id="cancelWorkoutBtn">Завершить тренировку досрочно</button>
+    </div>`;
+}
+
+function renderHoldBlock(step) {
+  const active = state.active;
+  const hold = active.hold || { totalMs: 1000, remainingMs: 1000, lap: 1, laps: 1, running: false };
+  const remaining = clamp(hold.remainingMs, 0, hold.totalMs);
+  const fraction = clamp(remaining / Math.max(1, hold.totalMs), 0, 1);
+  const seconds = Math.ceil(remaining / 1000);
+  const caption = hold.laps > 1 ? `${sideWord(step)} ${hold.lap} из ${hold.laps}` : 'осталось';
+  return `
+    <div class="hold">
+      <div class="ring ring--hold">
+        <svg class="ring__svg" viewBox="0 0 220 220" aria-hidden="true">
+          <circle class="ring__track" cx="110" cy="110" r="96"></circle>
+          <circle class="ring__fill" id="holdRing" cx="110" cy="110" r="96" style="stroke-dashoffset:${RING_CIRCUMFERENCE * (1 - fraction)}"></circle>
+        </svg>
+        <div class="ring__center">
+          <div class="ring__time" id="holdTime">${formatClock(seconds)}</div>
+          <div class="ring__caption" id="holdCaption">${caption}</div>
+        </div>
+      </div>
+      <div class="hold__actions">
+        <button class="btn btn--ghost" type="button" data-hold="minus">−15 с</button>
+        <button class="btn btn--primary" type="button" data-hold="toggle" id="holdToggle">${hold.running ? 'Пауза' : 'Старт'}</button>
+        <button class="btn btn--ghost" type="button" data-hold="plus">+15 с</button>
+      </div>
+    </div>`;
 }
 
 function renderExerciseStep(active, step) {
   const ex = step.ex;
+  const timed = ex.unit === 'сек';
   const total = step.block === 'abs' ? PLAN.abs.exercises.length : PLAN.workouts[active.workout].exercises.length;
   const position = (step.block === 'abs' ? PLAN.abs.exercises : PLAN.workouts[active.workout].exercises).findIndex(
     (item) => item.name === ex.name
   );
   const progress = Math.round((active.step / Math.max(1, active.steps.length - 1)) * 100);
   const reps = active.reps ?? ex.min;
+  const presets = repPresets(ex);
 
   return `
     <div class="session-progress">
@@ -894,26 +1207,30 @@ function renderExerciseStep(active, step) {
       <p class="eyebrow eyebrow--accent">${escapeHtml(blockLabel(step, active))} · упражнение ${position + 1} из ${total}</p>
       <h2>${escapeHtml(ex.name)}</h2>
 
-      <div class="logger">
+      ${timed
+        ? renderHoldBlock(step)
+        : `<div class="logger">
         <button class="logger__btn" type="button" data-rep="-1" aria-label="Меньше">−</button>
         <div class="logger__center">
           <span class="logger__value" id="repValue">${reps}</span>
-          <span class="logger__unit">${ex.unit === 'сек' ? 'секунд' : 'повторений'}${ex.perSide ? ` · на каждую ${ex.perSide}` : ''}</span>
+          <span class="logger__unit">повторений${ex.perSide ? ` · на каждую ${ex.perSide}` : ''}</span>
         </div>
         <button class="logger__btn" type="button" data-rep="1" aria-label="Больше">+</button>
-      </div>
+      </div>`}
 
       <p class="logger__hint">
         Цель: ${escapeHtml(ex.target)}${ex.tempo ? ` · темп ${escapeHtml(ex.tempo)}` : ''}${ex.pause ? ` · пауза ${escapeHtml(ex.pause)}` : ''}
       </p>
-      <div class="preset-row preset-row--reps" id="repPresets">
-        ${repPresets(ex)
+      ${presets.length > 1
+        ? `<div class="preset-row preset-row--reps" id="repPresets">
+        ${presets
           .map(
             (value) =>
-              `<button class="preset${value === reps ? ' is-active' : ''}" type="button" data-setrep="${value}">${value}${ex.unit === 'сек' ? ' с' : ''}</button>`
+              `<button class="preset${value === reps ? ' is-active' : ''}" type="button" data-setrep="${value}">${value}${timed ? ' с' : ''}</button>`
           )
           .join('')}
-      </div>
+      </div>`
+        : ''}
       ${ex.tip ? `<p class="tip">${escapeHtml(ex.tip)}</p>` : ''}
       ${ex.note ? `<p class="tip">${escapeHtml(ex.note)}</p>` : ''}
 
@@ -985,14 +1302,17 @@ function renderStartScreen() {
         </svg>
       </div>
       <h2>Пора тренироваться</h2>
-      <p>Разминка → 3 круга → блок пресса → заминка. Приложение само отсчитает переходы, отдых и подскажет следующий шаг.</p>
+      <p>Разминка → 3 круга → заминка. У A и B ещё блок пресса. Приложение само отсчитает переходы, отдых и подскажет следующий шаг.</p>
       <div class="stack">
         <button class="btn btn--primary btn--block btn--lg" type="button" data-start="A">Тренировка A</button>
         <button class="btn btn--ghost btn--block btn--lg" type="button" data-start="B">Тренировка B</button>
+        <button class="btn btn--ghost btn--block btn--lg" type="button" data-start="C">Тренировка C · вторник и четверг</button>
       </div>
-      <p class="hint">По плану сейчас: ${next}. A и B не выполняются в один день.</p>
+      <p class="hint">${next === 'C'
+        ? 'Сегодня промежуточная C: 5 упражнений, 3 круга. A и B — в понедельник, среду и пятницу.'
+        : `По плану сейчас: ${next}. Во вторник и четверг — промежуточная C.`}</p>
     </section>
-    ${accordion('Разминка перед стартом', PLAN.warmup.minutes, `<div class="info-list">${PLAN.warmup.items.map((item) => infoRow(item.name, item.value)).join('')}</div>`, true)}`;
+    ${accordion('Разминка перед стартом', `${PLAN.warmup.minutes} · таймер и счётчик`, `<div class="info-list">${PLAN.warmup.items.map((item) => infoRow(item.name, item.value)).join('')}</div>`, true)}`;
 }
 
 function renderWorkout() {
@@ -1021,9 +1341,11 @@ function renderWorkout() {
   }
 
   if (step.kind === 'warmup') root.innerHTML = renderWarmupStep();
+  else if (step.kind === 'prep') root.innerHTML = renderPrepStep(active, step);
   else if (step.kind === 'ex') root.innerHTML = renderExerciseStep(active, step);
   else if (step.kind === 'rest') root.innerHTML = renderRestStep(active, step);
   else root.innerHTML = renderCooldownStep();
+  if (active.hold) updateHoldUI();
 }
 
 /* ────────────────────────────────────────────────────────────────
@@ -1038,6 +1360,9 @@ function restNextHtml() {
   if (next.kind === 'ex') {
     const where = next.block === 'abs' ? 'пресс' : `круг ${next.round}`;
     return `Далее: <b>${escapeHtml(next.ex.name)}</b> · ${where}`;
+  }
+  if (next.kind === 'prep') {
+    return `Далее: ${next.phase === 'warmup' ? 'разминка' : 'заминка'} · <b>${escapeHtml(next.item.name)}</b>`;
   }
   if (next.kind === 'cooldown') return 'Далее: заминка';
   if (next.kind === 'warmup') return 'Далее: разминка';
@@ -1110,6 +1435,7 @@ function tick() {
   const active = state.active;
   if (!active) return;
   updateSessionClock();
+  tickHold(active);
   if (!active.restEndsAt) return;
   const remainingMs = active.restEndsAt - Date.now();
   updateRestUI(remainingMs);
@@ -1466,12 +1792,24 @@ document.addEventListener('click', (event) => {
     return;
   }
 
+  const holdAction = event.target.closest('[data-hold]');
+  if (holdAction) {
+    if (holdAction.dataset.hold === 'toggle') toggleHold();
+    else adjustHold(holdAction.dataset.hold === 'minus' ? -15 : 15);
+    return;
+  }
+
   if (event.target.closest('#logBtn')) {
-    logCurrent(false);
+    const step = currentStep();
+    if (!step) return;
+    if (step.kind === 'ex') logCurrent(false);
+    else if (step.kind === 'prep') advanceStep();
     return;
   }
   if (event.target.closest('#skipExerciseBtn')) {
-    logCurrent(true);
+    const step = currentStep();
+    if (step && step.kind === 'ex') logCurrent(true);
+    else if (step) advanceStep();
     return;
   }
   if (event.target.closest('#warmupDoneBtn') || event.target.closest('#skipWarmupBtn')) {
@@ -1686,6 +2024,17 @@ function restoreActive() {
     return;
   }
   if (step && step.kind === 'ex' && active.reps == null) active.reps = step.ex.min;
+  if (step && (step.kind === 'ex' || step.kind === 'prep')) {
+    if (step.kind === 'prep' && step.item.kind === 'reps' && active.reps == null) {
+      active.reps = step.item.reps;
+    }
+    if (isTimedStep(step)) {
+      if (!active.hold) initHold(step);
+    } else {
+      active.hold = null;
+    }
+    saveState();
+  }
   switchTab('workout');
   renderWorkout();
 }

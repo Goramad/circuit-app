@@ -2694,6 +2694,47 @@ dialog[open] {
   text-align: center;
 }
 
+/* ── Таймер упражнения на время ──────────────────────────────── */
+.ring--hold {
+  margin: 2px auto 10px;
+}
+
+.exercise-now--prep h2 {
+  margin-bottom: 10px;
+  font-size: 20px;
+  line-height: 1.18;
+}
+
+.exercise-now--prep .ring--hold {
+  width: 170px;
+}
+
+.exercise-now--prep .ring__time {
+  font-size: 34px;
+}
+
+.exercise-now--prep .ring__caption {
+  font-size: 10.5px;
+}
+
+.hold__actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.hold__actions .btn {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 14px;
+}
+
+.exercise-now--prep .hold__actions .btn {
+  min-height: 46px;
+}
+
 .tip {
   margin: 0 0 14px;
   color: var(--muted);
